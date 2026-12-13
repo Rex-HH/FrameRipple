@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "微澜 · 对局",
+  "canvas": {"width": 1920, "height": 1200, "fit": "contain"},
+  "palette": {"background": "#08141B", "surface": "#10232C", "text": "#F2F8FA", "accent": "#60E3CE", "warning": "#FFC078"},
+  "header": {"x":48,"y":28,"w":1824,"h":76,"fields":["profile","source","lastEventAge"]},
+  "widgets": [
+    {"id":"fps","kind":"value","metric":"frame.display.fps","x":48,"y":126,"w":578,"h":490,"label":"显示帧率"},
+    {"id":"timeline","kind":"peakLine","metric":"frame.display.ms","x":648,"y":126,"w":1224,"h":490,"label":"帧时间","windowSec":30},
+    {"id":"low","kind":"value","metric":"frame.display.low1","x":48,"y":638,"w":578,"h":228,"label":"1% Low","windowSec":30},
+    {"id":"worst","kind":"value","metric":"frame.display.max","x":648,"y":638,"w":600,"h":228,"label":"最长帧","windowSec":30},
+    {"id":"spikes","kind":"value","metric":"frame.display.spikes","x":1270,"y":638,"w":602,"h":228,"label":"长帧事件","windowSec":30},
+    {"id":"gpu","kind":"bar","metric":"gpu.busy","x":48,"y":888,"w":428,"h":264,"label":"GPU"},
+    {"id":"temp","kind":"value","metric":"gpu.temp.core","x":498,"y":888,"w":428,"h":264,"label":"核心温度"},
+    {"id":"cpu","kind":"bar","metric":"cpu.total.busy","x":948,"y":888,"w":428,"h":264,"label":"CPU"},
+    {"id":"ram","kind":"value","metric":"ram.used","x":1398,"y":888,"w":474,"h":264,"label":"内存已用"}
+  ]
+}

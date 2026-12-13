@@ -1,0 +1,15 @@
+/local/
+/out/
+/build/
+/artifacts/
+/.vs/
+**/bin/
+**/obj/
+*.user
+*.etl
+*.dmp
+*.csv
+*.jsonl
+*.log
+.env
+.env.*
