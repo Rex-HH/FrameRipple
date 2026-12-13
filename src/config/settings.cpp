@@ -66,6 +66,7 @@ Settings parseSettings(const std::string& text)try{
     cfg.target=integer(root,L"target",1,1000);
     cfg.hz=integer(root,L"hz",1,10);
     cfg.capture=root.GetNamedBoolean(L"capture");
+    if(root.HasKey(L"archive"))cfg.archive=root.GetNamedBoolean(L"archive");
     cfg.display=root.GetNamedBoolean(L"display");
     cfg.screen=winrt::to_string(root.GetNamedString(L"screen"));
     auto theme=root.GetNamedObject(L"theme");

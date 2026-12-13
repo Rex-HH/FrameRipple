@@ -1,4 +1,5 @@
 #include "source.hpp"
+#include "matches/recorder.hpp"
 #include <windows.h>
 #include <tlhelp32.h>
 #include <format>
@@ -59,7 +60,8 @@ struct Session {
         if(pump.joinable())pump.join();
         if(process)CloseHandle(process);
     }
-    ULONG start(unsigned pid){
+    ULONG start(unsigned pid,bool deep){
+        consumer.mTrackGPU=deep;
         process=OpenProcess(SYNCHRONIZE,FALSE,pid);
         if(!process && GetLastError()==ERROR_INVALID_PARAMETER) return ERROR_INVALID_PARAMETER;
         consumer.mFilteredProcessIds=true;
@@ -80,7 +82,7 @@ struct Session {
 }
 double nowMs(){LARGE_INTEGER q;QueryPerformanceCounter(&q);return q.QuadPart*scale();}
 
-Source::Source(unsigned pid,int target){
+Source::Source(unsigned pid,int target,Recorder* archive):recorder(archive){
     worker=std::jthread([this,pid,target](std::stop_token stop){
         try {run(stop,pid,target);}
         catch(const std::exception& e){
@@ -116,6 +118,7 @@ void Source::run(std::stop_token stop,unsigned pid,int target){
     };
     while(!stop.stop_requested()){
         if(!enabled.load()){
+            if(recorder && session)recorder->finish();
             finish();blocked=0;lastFocus=autoPid=0;
             if(data.phase!=Phase::Paused)publish(Phase::Paused);
             std::this_thread::sleep_for(150ms);continue;
@@ -140,7 +143,7 @@ void Source::run(std::stop_token stop,unsigned pid,int target){
             publish(Phase::Starting);
             session=std::make_unique<Session>();
             segmentStart=nowMs();
-            data.error=session->start(id);
+            data.error=session->start(id,recorder!=nullptr);
             if(data.error){
                 blocked=id;finish();publish(Phase::Failed);continue;
             }
@@ -155,6 +158,7 @@ void Source::run(std::stop_token stop,unsigned pid,int target){
         for(auto& p:processes)if(p.ProcessId==id && !p.IsStartEvent)gone=true;
         if(gone || session->ended){
             if(!gone)data.error=ERROR_OPERATION_ABORTED;
+            if(recorder)recorder->finish();
             blocked=id;finish();publish(gone?Phase::Exited:Phase::Failed);continue;
         }
         std::vector<std::shared_ptr<PresentEvent>> events;
@@ -188,6 +192,30 @@ void Source::run(std::stop_token stop,unsigned pid,int target){
             continue;
         }
         data.frame=timeline.view(now);
+        if(recorder && data.frame.chain && !recorder->error()){
+            // 在实时快照合并之前取全部有效事件。只保留选中的交换链，不写出地址或 PID。
+            Batch out;out.at=now;out.chain=data.frame.chain;out.segment=data.segment;out.lost=data.lost;
+            out.fps=data.frame.display.fps>=0?data.frame.display.fps:data.frame.present.fps;
+            for(const auto& e:events){
+                if(e->ProcessId!=id || e->SwapChainAddress!=out.chain || e->IsLost)continue;
+                auto at=e->PresentStartTime*scale();
+                if(at<segmentStart)continue;
+                RawFrame f{at};
+                if(e->TimeInPresent)f.api=e->TimeInPresent*scale();
+                if(e->GPUDuration && e->GPUStartTime && e->ReadyTime>=e->GPUStartTime){
+                    f.busy=e->GPUDuration*scale();
+                    auto total=(e->ReadyTime-e->GPUStartTime)*scale();
+                    f.wait=std::max(0.,total-f.busy);
+                }
+                if(e->FinalState==PresentResult::Presented){
+                    for(auto& time:e->Displayed)if(time.second && time.second*scale()>=segmentStart){
+                        f.shown=time.second*scale();out.frames.push_back(f);
+                    }
+                }
+                if(f.shown<0)out.frames.push_back(f);
+            }
+            if(!out.frames.empty())recorder->frames(std::move(out));
+        }
         if(data.frame.present.count && ages.size()<2048)ages.push_back(data.frame.present.age);
         publish(Phase::Collecting);
         std::this_thread::sleep_for(155ms);

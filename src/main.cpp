@@ -90,6 +90,7 @@ int wmain(int argc,wchar_t** argv) {
             for(int i=2;i<argc;i++) {
                 std::wstring k=argv[i];
                 if(k==L"--gdi" && !o.pulse) o.gdi=true;
+                else if(k==L"--record-dir" && o.live && i+1<argc)o.reportDir=argv[++i];
                 else if(k==L"--config" && o.live && i+1<argc) o.path=argv[++i];
                 else if(k==L"--light") o.light=true;
                 else if(k==L"--hardware" && o.live) o.hardware=true;
@@ -105,7 +106,7 @@ int wmain(int argc,wchar_t** argv) {
             return window(o);
         }
         std::cout<<"FrameRipple | 微澜 游戏预览\nprobe [2..3600] | analyze <v1.csv>\n"
-                   "live [--gpu N] [--hardware] [--pid N] [--target FPS] [--config 文件] | bench | pulse\n"
+                   "live [--gpu N] [--hardware] [--pid N] [--target FPS] [--config 文件] [--record-dir 目录] | bench | pulse\n"
                    "选项 --screen N --seconds N --light --gdi --hz 0..10\n";
         return cmd==L"help"?0:1;
     } catch(const std::exception& e) {std::cerr<<"错误 "<<e.what()<<"\n";return 1;}

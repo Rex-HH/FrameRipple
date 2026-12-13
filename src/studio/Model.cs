@@ -25,7 +25,7 @@ public class Theme {
 }
 public class Settings {
     public int version,target,hz;
-    public bool capture,display;
+    public bool capture,display,archive;
     public string screen;
     public Theme theme;
 }

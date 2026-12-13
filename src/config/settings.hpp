@@ -23,7 +23,7 @@ struct Settings {
     std::array<Descriptor,4> game;
     std::string palette="ocean",screen;
     unsigned background=0;
-    bool custom=false,light=false,display=true,capture=true;
+    bool custom=false,light=false,display=true,capture=true,archive=false;
     int hz=4,target=144;
     Palette colors(bool lightMode)const;
 };

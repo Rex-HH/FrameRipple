@@ -36,7 +36,7 @@ partial class Studio {
 
     Studio(bool test){
         using(var input=Store.Resource("Studio.xaml"))window=(Window)XamlReader.Load(input);
-        window.Title="微澜 · 布局与设置";
+        window.Title="微澜 0.4 · 布局与设置";
         board=Find<Canvas>("Board");
         window.MaxHeight=SystemParameters.WorkArea.Height;
         window.MaxWidth=SystemParameters.WorkArea.Width;
@@ -63,6 +63,7 @@ partial class Studio {
         if(!screens.Contains(cfg.screen))Status("未检测到已保存的副屏。保存时将改为窗口预览。",true);
         Box("Target").Text=cfg.target.ToString();
         Box("Hz").Text=cfg.hz.ToString();
+        Flag("Archive").IsChecked=cfg.archive;
         Flag("Capture").IsChecked=cfg.capture;Flag("Display").IsChecked=cfg.display;
         Flag("Display").Click+=delegate{Draw();};
         Combo("Metric").SelectionChanged+=delegate{
@@ -90,6 +91,11 @@ partial class Studio {
         Bind("Remove",delegate{Remember();cfg.theme.hardware.RemoveAt(selected);selected=Math.Max(0,selected-1);Sync();});
         Bind("Next",delegate{selected=(selected+1)%(game?4:cfg.theme.hardware.Count);Sync();});
         Bind("Back",Undo);
+        Bind("Reports",delegate{
+            var folder=Path.Combine(Path.GetDirectoryName(Store.Local),"Matches");
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo(folder){UseShellExecute=true});
+        });
         Bind("Diagnostic",delegate{SetTheme(Store.BuiltIn<Theme>("diagnostic.json"));ShowPage(true);});
         Bind("Reset",delegate{SetTheme(Store.Default().theme);});
         Bind("Import",Import);Bind("Export",Export);Bind("Apply",Apply);
@@ -213,10 +219,11 @@ partial class Studio {
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr hwnd);
     void Apply(){
         CommitFields();
+        cfg.archive=Flag("Archive").IsChecked==true;
         cfg.capture=Flag("Capture").IsChecked==true;cfg.display=Flag("Display").IsChecked==true;
         cfg.screen=screens[Combo("Screen").SelectedIndex];
         Store.Save(Store.Local,cfg);
-        var handle=FindWindow("FrameRippleMonitor3",null);
+        var handle=FindWindow("FrameRippleMonitor4",null);
         if(handle==IntPtr.Zero)Process.Start(Store.Host);
         else if(!PostMessage(handle,0x8000+303,IntPtr.Zero,IntPtr.Zero)){
             Status("已保存，请重启监控窗口以应用设置。",true);return;
@@ -228,7 +235,7 @@ partial class Studio {
         try{
             if(test)Directory.CreateDirectory(args[1]);
             if(!test){
-                var open=FindWindow(null,"微澜 · 布局与设置");
+                var open=FindWindow(null,"微澜 0.4 · 布局与设置");
                 if(open!=IntPtr.Zero){
                     if(IsIconic(open))ShowWindow(open,9);
                     SetForegroundWindow(open);return 0;

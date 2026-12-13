@@ -60,7 +60,7 @@
   </Border>
   <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#DEE7EA" BorderThickness="0,1,0,0" Padding="24,12">
    <DockPanel>
-    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}">FRAME RIPPLE    /    0.3</TextBlock>
+    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}">FRAME RIPPLE    /    0.4</TextBlock>
     <TextBlock Name="Status" Foreground="#126A61" TextWrapping="Wrap"/>
    </DockPanel>
   </Border>
@@ -114,7 +114,9 @@
       </StackPanel>
      </Grid>
      <CheckBox Name="Capture" Margin="0,2,0,10">自动采集《三角洲行动》</CheckBox>
+     <CheckBox Name="Archive" Margin="0,0,0,10" ToolTip="记录帧时间与系统读数，自动生成本地报告。达到 512 MiB 后暂停保存。">自动保存对局报告（本机）</CheckBox>
      <CheckBox Name="Display">优先显示帧率（取消后看提交帧率）</CheckBox>
+     <Button Name="Reports" Margin="0,12,0,0">打开对局报告文件夹</Button>
     </StackPanel>
    </ScrollViewer>
   </Border>

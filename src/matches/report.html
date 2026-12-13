@@ -1,0 +1,116 @@
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微澜 · 对局分析</title>
+<style>
+:root{color-scheme:dark;--sea:#68e2cd;--muted:#a1bac7;--panel:#112733;--line:#29424e}
+body{margin:0 auto;background:#08151e;color:#eff8fa;max-width:1120px;padding:32px 5vw;font:15px/1.75 system-ui,"Microsoft YaHei UI";font-variant-numeric:tabular-nums}
+header,nav,.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+header{padding-bottom:16px;border-bottom:1px solid var(--line);color:var(--sea);letter-spacing:.09em}
+h1{font-size:30px;margin:22px 0 0}h2{margin:16px 0 10px;font-size:19px}
+p,footer{color:var(--muted);margin:6px 0}b{color:#f2f7fa}strong,#time{color:var(--sea)}
+#cards{margin:22px 0;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+article,section{background:var(--panel);padding:16px 20px;border-radius:12px}
+section{margin:18px 0}article{color:var(--muted);font-size:14px}strong{display:block;font-size:28px}
+button{cursor:pointer;background:#152f3d;color:var(--sea);border:1px solid #3a5867;border-radius:6px;padding:6px 12px;font:inherit;font-size:13px}
+button:hover{background:#215461}nav{justify-content:flex-start;margin:12px 0}
+#chart{width:100%;height:411px;display:block;touch-action:pan-y}
+input{width:100%;accent-color:var(--sea)}#meta{font-size:14px;line-height:2}
+.scroll{overflow:auto}table{border-collapse:collapse;font-size:14px;width:100%;white-space:nowrap}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:400;color:var(--muted)}th:first-child,td:first-child{text-align:left;padding-left:0}
+td button{font-family:Consolas,monospace}tr:hover{background:#14303d}
+footer{font-size:13px;margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:740px){#cards{grid-template-columns:1fr 1fr}article,section{padding:10px}strong{font-size:22px}}
+</style>
+<header><b>微澜　 /　 FRAME RIPPLE</b><span id="date"></span></header>
+<h1>对局分析</h1><p id="period"></p><div id="cards"></div>
+<div id="findings"></div>
+<section id="timeline">
+<div class="row"><h2>逐秒对照</h2><b id="time"></b></div>
+<nav><button id="all">全局</button><button id="zoom">前后 15 秒</button><button id="max">最长间隔</button><button id="min">最低帧率</button></nav>
+<canvas id="chart" aria-label="显示帧率、帧间隔、显卡负载、内存提交与磁盘读取"></canvas>
+<input id="slider" type="range" aria-label="查看逐秒读数" min="0" step="1"><p id="meta"></p>
+<p>移动指针或拖动滑块定位。每行独立刻度，虚线标出目标帧率与 16.67 ms。断线表示无有效读数。</p>
+</section>
+<h2>长帧明细</h2><p id="detail"></p>
+<div class="scroll"><table><thead><tr><th>时间 · 点击定位</th><th>停留 ms</th><th>CPU 侧 ms</th><th>GPU 忙碌 ms</th><th>GPU 等待 ms</th><th>整卡 %</th><th>最忙处理器 %</th><th>提交 %</th><th>读取 MiB/s</th></tr></thead><tbody id="events"></tbody></table></div>
+<footer>帧率取有效显示间隔总数除以总时长。1% Low 取最慢 1% 的平均间隔换算，不足 100 个样本时留空。换链、丢事件和重新聚焦均分段。每秒按间隔起点归组，覆盖不足 0.75 秒时隐藏秒帧率。硬件取间隔起点之前最近 2.5 秒内的样本。CPU 侧为相邻提交间隔减去上一次 Present 调用耗时，可能包含线程等待。GPU 等待取首个 GPU 包开始至就绪之间扣除 GPU 忙碌的时间。CPU 与 GPU 可并行，不能相加。<br>
+报告完全离线。目录中的 frames.csv 保留逐帧事件，spikes.csv 包含全部长帧，seconds.csv 和 hardware.csv 分别保存每秒统计与硬件样本。分段与大厅判定依据系统事件和负载推测，可能存在误差。</footer>
+<script>
+const $=s=>document.getElementById(s),r=report,d=r.seconds,f=(v,n=1)=>v==null?'—':v.toFixed(n);
+$('date').textContent=r.date.slice(0,4)+' / '+r.date.slice(4,6)+' / '+r.date.slice(6);
+$('period').textContent=r.start+' 至 '+r.end+'　·　'+r.reason+'　·　'+r.n.toLocaleString()+' 个显示间隔　·　'+r.cuts+' 次分段　·　'+r.lost+' 个采集缺失标记';
+for(const [name,v,sub] of [['平均显示 FPS',f(r.fps),'提交 '+f(r.submit)+' FPS'],['1% Low',f(r.low),'目标 '+r.target+' FPS'],['P99 间隔',f(r.p99,2)+' ms','最长 '+f(r.worst,2)+' ms'],['超过 33.33 ms',r.severe+' 帧','超过 16.67 ms 共 '+r.slow+' 帧']]){
+ $('cards').innerHTML+='<article>'+name+'<strong>'+v+'</strong>'+sub+'</article>'
+}
+function note(label,text){$('findings').innerHTML+='<p><b>'+label+'　</b>'+text+'</p>'}
+if(r.lost||r.cuts)note('采集边界','断档期间不计入帧率和长帧，缺失标记不等于游戏丢帧。');
+if(!r.n)note('显示轨缺失','只有提交事件，无法判断屏幕实际停顿。可检查帧源与权限。');
+if(r.measured){
+ const budget=1000/r.target,p=100*r.over/r.measured;
+ note('渲染压力','GPU 忙碌平均 '+f(r.busy,2)+' ms。'+r.measured+' 个有效样本中有 '+f(p)+'% 超过 '+f(budget,2)+' ms 的目标预算。'+(p>50?'可降低渲染负担后对照复测。':''));
+}else note('GPU 计时','当前帧源没有有效 GPU 包时间，无法按帧判断渲染负担。');
+if(r.wait)note('提交与等待',r.wait+' 个长帧同时出现 CPU 侧时间超过 16.67 ms、GPU 等待超过停顿一半。可进一步检查资源读取、游戏线程和调度。');
+if(r.masks)note('时钟限制',r.masks+' 个有效硬件样本中，'+r.powerLimit+' 个带功率限制标记，'+r.thermal+' 个带热降频标记。限制标记只描述采样时的驱动状态。');
+if(r.minFree!=null)note('内存提交','最小余量 '+f(r.minFree,2)+' GiB。'+(r.minFree<2?'建议减少后台负载后复测。提交量本身无法证明发生了换页卡顿。':'可与下方逐秒读数对照。'));
+let worstRun=null;
+for(let i=4;i<d.length;i++){
+ const block=d.slice(i-4,i+1);
+ if(d[i][0]-block[0][0]!==4 || block.some(x=>x[2]==null))continue;
+ const fps=block.reduce((a,x)=>a+x[2],0)/5;
+ if(!worstRun || fps<worstRun.fps)worstRun={fps,block}
+}
+if(worstRun){
+ const {fps,block}=worstRun;
+ let info='从 '+block[0][1]+' 开始，连续 5 秒的秒帧率均值最低，约 '+f(fps)+' FPS。';
+ if(block.every(x=>x[12]!=null)){
+  const cost=block.reduce((a,x)=>a+x[12],0)/5;
+  info+='同期每秒 GPU 忙碌均值约 '+f(cost,2)+' ms。';
+  if(cost>1000/r.target && cost*fps>=900)info+='显卡持续繁忙，可单独降低渲染分辨率后复测。';
+ }
+ note('持续低帧',info);
+}
+$('detail').textContent=r.slow?'按显示间隔从长到短列出前 '+r.top.length+' 帧。CPU 和 GPU 时间属于结束停顿的新帧，缺失时显示横线。':'本段没有记录到超过 16.67 ms 的显示间隔。';
+for(const e of r.top){
+ let row=$('events').insertRow(),b=document.createElement('button');b.textContent=e[0];b.onclick=()=>locate(e[1]);row.insertCell().append(b);
+ for(let i=2;i<10;i++)row.insertCell().textContent=f(e[i],i<6?2:1)
+}
+if(!d.length)$('timeline').hidden=true;
+else{
+ const cv=$('chart'),c=cv.getContext('2d'),slider=$('slider'),end=d[d.length-1][0],lookup=new Map(d.map(x=>[x[0],x]));
+ let first=0,last=end,j=d[0][0];
+ function plot(){
+  const w=cv.clientWidth,h=cv.clientHeight,k=window.devicePixelRatio||1,left=w<480?92:140,right=w-15;
+  cv.width=w*k;cv.height=h*k;c.scale(k,k);let current=lookup.get(j);
+  $('time').textContent=current?current[1]:'当前秒无显示样本';
+  const X=i=>left+(right-left)*(i-first)/Math.max(1,last-first);
+  let slots=d.filter(x=>x[0]>=first&&x[0]<=last);
+  const keys=[['显示 FPS',r.target,'#5ee4cd'],['最长 ms',33.33,'#ffbf7a'],['显卡 %',100,'#93beff'],['提交 %',100,'#beafff'],['读取 MiB/s',10,'#addc9a']];
+  keys.forEach(([label,max,color],i)=>{
+    let top=i*77+8,bottom=top+58,idx=i+2,min=i===3?90:0;
+    for(let x of slots)if(x[idx]!=null){max=Math.max(max,Math.ceil(x[idx]));min=Math.min(min,Math.floor(x[idx]))}
+    const Y=v=>bottom-58*(v-min)/(max-min);
+    c.textAlign='left';c.font='12px system-ui';c.fillStyle='#adc3cf';c.fillText(label,0,top+13);
+    c.fillStyle=color;c.font='bold 16px Consolas';c.fillText(f(current?.[idx],i===0?0:1),0,top+39);
+    c.textAlign='right';c.font='11px system-ui';
+    for(let n of [min,max]){c.fillStyle='#304754';c.fillRect(left,Y(n),right-left,1);c.fillStyle='#aec2cc';c.fillText(Math.round(n),left-5,Y(n)+3)}
+    if(i<2){c.fillStyle='#758f9a';for(let x=left;x<right;x+=8)c.fillRect(x,Y(i?1000/60:r.target),4,1)}
+    c.beginPath();let prev=-2;
+    for(const x of slots){if(x[idx]==null)continue;
+      if(x[0]===prev+1)c.lineTo(X(x[0]),Y(x[idx]));else c.moveTo(X(x[0]),Y(x[idx]));prev=x[0]}
+    c.lineWidth=1.7;c.strokeStyle=color;c.stroke();
+    if(current?.[idx]!=null){c.beginPath();c.arc(X(j),Y(current[idx]),3.5,0,2*Math.PI);c.fillStyle=color;c.fill()}
+  });
+  c.fillStyle='#cae7f782';c.fillRect(X(j),0,1,383);c.fillStyle='#a1bbc9';
+  for(const x of [slots[0],slots[slots.length-1]])if(x){c.textAlign=x===slots[0]?'left':'right';c.fillText(x[1],X(x[0]),402)}
+  $('meta').textContent=current?['最忙逻辑处理器 '+f(current[7])+'%','功耗 '+f(current[8])+' W','核心温度 '+f(current[9])+' °C','显存 '+f(current[14])+' GiB','可用内存 '+f(current[10])+' GiB','提交余量 '+f(current[11],2)+' GiB','GPU 忙碌 '+f(current[12],2)+' ms','频率 '+f(current[13],0)+' MHz','读延迟 '+f(current[15],2)+' ms'].join('　·　'):'该时间点没有有效间隔。';
+ }
+ function range(a,b){first=a;last=b;slider.min=a;slider.max=b;slider.value=j;plot()}
+ window.locate=t=>{j=t;range(Math.max(0,t-15),Math.min(t+15,end));$('timeline').scrollIntoView({behavior:'smooth'})};
+ $('all').onclick=()=>range(0,end);$('zoom').onclick=()=>locate(j);
+ $('max').onclick=()=>locate(d.reduce((a,b)=>a[3]>=b[3]?a:b)[0]);
+ $('min').onclick=()=>locate(d.reduce((a,b)=>(a[2]??Infinity)<=(b[2]??Infinity)?a:b)[0]);
+ slider.oninput=()=>{j=+slider.value;plot()};
+ cv.onpointermove=cv.onpointerdown=e=>{let w=cv.clientWidth,l=w<480?92:140;j=Math.max(first,Math.min(last,Math.round(first+(last-first)*(e.clientX-cv.getBoundingClientRect().left-l)/(w-l-15))));slider.value=j;plot()};
+ window.onresize=plot;range(0,end)
+}
+</script></html>
