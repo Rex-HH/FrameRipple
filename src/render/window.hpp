@@ -6,7 +6,8 @@ struct WindowOptions {
     int hz=4, seconds=0, screen=-1, gpu=0;
     unsigned pid=0;
     int target=144;
-    bool hardware=false;
+    bool hardware=false, preferences=false;
+    std::wstring path;
 };
 int window(const WindowOptions& options);
 }

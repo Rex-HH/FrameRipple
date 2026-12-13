@@ -6,23 +6,12 @@
 namespace ripple {
 void Scene::drawGame(Canvas& c,bool light,const Capture& data,bool display,int target,
                      const Record* past,double offset)const{
-    unsigned bg=light?0xE5EEEF:0x08141B,tile=light?0xFAFDFE:0x10232C;
-    unsigned ink=light?0x142D37:0xF2F8FA,muted=light?0x48616C:0xACC4CE;
-    unsigned sea=light?0x007665:0x60E3CE,grid=light?0xCCDDDF:0x29434E;
-    unsigned gold=light?0xA14D13:0xFFC078;
+    auto palette=config.colors(light);
+    auto [bg,tile,ink,muted,sea,grid,gold]=palette;
     auto& f=data.frame;
     auto& t=display?f.display:f.present;
     bool ready=t.fps>=0 && t.count>0;
     double budget=1000./target;
-    auto value=[&](const std::string& key,int digits){
-        std::optional<double> result;
-        if(!past)result=read(key);
-        else if(past->hardware){
-            auto& m=past->hardware->values;
-            if(auto it=m.find(key);it!=m.end()) result=it->second.value;
-        }
-        return result?std::format(L"{:.{}f}",*result,digits):std::wstring(L"—");
-    };
     c.begin(bg);
     for(int i=0;i<5;i++){
         int h=22+(2-std::abs(i-2))*17;
@@ -82,9 +71,6 @@ void Scene::drawGame(Canvas& c,bool light,const Capture& data,bool display,int t
     tileValue(48,626,574,L"1% Low",t.stats.low?std::format(L"{:.1f}",t.stats.low):L"—",L"FPS",ink);
     tileValue(646,626,601,L"最长帧",t.count?std::format(L"{:.1f}",t.stats.worst):L"—",L"ms",t.events.empty()?ink:gold);
     tileValue(1271,626,601,L"长帧事件",t.coverage<2000 || t.count<30?L"—":std::to_wstring(t.events.size()),L"次",ink);
-    tileValue(48,901,438,L"GPU 负载",value(gpu+"busy",0),L"%",ink);
-    tileValue(510,901,438,L"核心温度",value(gpu+"temperature",0),L"°C",ink);
-    tileValue(972,901,438,L"CPU 忙碌",value("cpu.busy",0),L"%",ink);
-    tileValue(1434,901,438,L"内存已用",value("ram.used",1),L"GiB",ink);
+    for(int i=0;i<4;i++)card(c,{config.game[i],"number",48+462*i,901,438,251},palette,past);
 }
 }

@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <dxgi.h>
 #include <wrl/client.h>
+#include <psapi.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <iphlpapi.h>
@@ -33,30 +34,66 @@ std::string errorCode(unsigned long code) {
 }
 struct CpuTimes { uint64_t idle,kernel,user; };
 struct NetCounters {uint64_t rx,tx; steady_clock::time_point stamp;};
-struct DiskPdh {
+struct PerformanceCounters {
+    struct Entry {
+        std::string id,unit;
+        double scale;
+        PDH_HCOUNTER handle{};
+        PDH_STATUS status{};
+    };
     PDH_HQUERY query{};
-    std::array<PDH_HCOUNTER,2> counters{};
-    std::array<PDH_STATUS,2> state{};
+    std::vector<Entry> entries;
     bool warm=false;
-    DiskPdh() {
+    PerformanceCounters(){
         auto rc=PdhOpenQueryW(nullptr,0,&query);
-        const wchar_t* paths[]={LR"(\PhysicalDisk(_Total)\Disk Read Bytes/sec)",
-                                LR"(\PhysicalDisk(_Total)\Disk Write Bytes/sec)"};
-        for(int i=0;i<2;i++) state[i]=rc?rc:PdhAddEnglishCounterW(query,paths[i],0,&counters[i]);
+        auto add=[&](std::string id,const std::wstring& path,std::string unit,double scale=1.){
+            Entry entry{id,unit,scale};
+            entry.status=rc?rc:PdhAddEnglishCounterW(query,path.c_str(),0,&entry.handle);
+            entries.push_back(entry);
+        };
+        add("disk.read",LR"(\PhysicalDisk(_Total)\Disk Read Bytes/sec)","MiB/s",1./1048576);
+        add("disk.write",LR"(\PhysicalDisk(_Total)\Disk Write Bytes/sec)","MiB/s",1./1048576);
+        add("disk.latency.read",LR"(\PhysicalDisk(_Total)\Avg. Disk sec/Read)","ms",1000);
+        add("disk.latency.write",LR"(\PhysicalDisk(_Total)\Avg. Disk sec/Write)","ms",1000);
+        add("disk.queue",LR"(\PhysicalDisk(_Total)\Current Disk Queue Length)","count");
+        add("cpu.frequency",LR"(\Processor Information(_Total)\Processor Frequency)","MHz");
+        // 逐组生成“组号,逻辑处理器号”，避免混入各组 _Total 实例。
+        unsigned index=0;
+        for(WORD group=0;group<GetActiveProcessorGroupCount();++group){
+            auto count=GetActiveProcessorCount(group);
+            for(DWORD i=0;i<count && index<256;++i){
+                add("cpu.thread."+std::to_string(index++),
+                    std::format(LR"(\Processor Information({},{})\% Processor Time)",group,i),"%");
+            }
+        }
     }
-    ~DiskPdh() {if(query) PdhCloseQuery(query);}
-    void sample(Snapshot& out) {
+    ~PerformanceCounters(){if(query)PdhCloseQuery(query);}
+    void sample(Snapshot& out){
         auto collect=query?PdhCollectQueryData(query):PDH_INVALID_HANDLE;
-        for(int i=0;i<2;i++) {
-            auto& v=out[i?"disk.write":"disk.read"];
-            v.unit="MiB/s";
-            auto rc=state[i]?state[i]:collect;
-            if(rc) {v.status=errorCode(rc);continue;}
-            if(!warm) {v.status="warmup";continue;}
+        auto& peak=out["cpu.peak"];peak.unit="%";
+        for(const auto& entry:entries){
+            auto& v=out[entry.id];v.unit=entry.unit;
+            auto rc=entry.status?entry.status:collect;
+            if(rc){v.status=errorCode(rc);continue;}
+            if(!warm){v.status="warmup";continue;}
             PDH_FMT_COUNTERVALUE value{};
-            rc=PdhGetFormattedCounterValue(counters[i],PDH_FMT_DOUBLE,nullptr,&value);
-            if(rc || value.CStatus>1) v.status=errorCode(rc?rc:value.CStatus);
-            else v.value=value.doubleValue/1048576.0;
+            rc=PdhGetFormattedCounterValue(entry.handle,PDH_FMT_DOUBLE|PDH_FMT_NOCAP100,nullptr,&value);
+            if(rc || value.CStatus>1 || !std::isfinite(value.doubleValue)){
+                v.status=errorCode(rc?rc:value.CStatus);continue;
+            }
+            v.value=value.doubleValue*entry.scale;
+            if(entry.id.starts_with("cpu.thread.")){
+                v.value=std::clamp(*v.value,0.,100.);
+                peak.value=std::max(peak.value.value_or(0.),*v.value);
+            }
+        }
+        if(!peak.value)peak.status=warm?"unavailable":"warmup";
+        for(std::string op:{"read","write"}){
+            auto& rate=out.at("disk."+op);
+            auto& latency=out.at("disk.latency."+op);
+            if(rate.value && !*rate.value){
+                latency.value.reset();latency.status="no-io";
+            }
         }
         warm=collect==ERROR_SUCCESS;
     }
@@ -130,6 +167,7 @@ struct Nvml {
             int rc=call("nvmlDeviceGetMemoryInfo",d,&mem);
             put("vram.used",rc,mem.used/GiB,"GiB");
             put("vram.total",rc,mem.total/GiB,"GiB");
+            if(!rc && mem.total)put("vram.percent",rc,100.*mem.used/mem.total,"%");
             NvUtil u{};
             rc=call("nvmlDeviceGetUtilizationRates",d,&u);
             put("busy",rc,u.gpu,"%");
@@ -175,7 +213,7 @@ std::vector<Screen> screens() {
             DEVMODEW mode{};mode.dmSize=sizeof(mode);
             EnumDisplaySettingsW(desc.DeviceName,ENUM_CURRENT_SETTINGS,&mode);
             result.push_back({rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top,
-                bool(mi.dwFlags&MONITORINFOF_PRIMARY),utf8(info.Description),double(mode.dmDisplayFrequency)});
+                bool(mi.dwFlags&MONITORINFOF_PRIMARY),utf8(info.Description),double(mode.dmDisplayFrequency),utf8(desc.DeviceName)});
         }
     }
     return result;
@@ -184,7 +222,7 @@ std::vector<Screen> screens() {
 struct Sensors::Impl {
     std::optional<CpuTimes> previous;
     std::map<uint64_t,NetCounters> net;
-    DiskPdh disk;
+    PerformanceCounters counters;
     Nvml nv;
     bool retry=false;
     steady_clock::time_point retryAt{};
@@ -226,6 +264,14 @@ struct Sensors::Impl {
             rx.value=(n.rx-p.rx)*8e-6/seconds;tx.value=(n.tx-p.tx)*8e-6/seconds;
         }
         if(next.empty()) out["net.status"]={{},"","no-active-link"};
+        // 仅在本地查 IPv4 路由，不发送数据包，也不叠加虚拟网卡的重复流量。
+        DWORD index{};
+        if(GetBestInterface(0x01010101,&index)==NO_ERROR){
+            for(std::string flow:{"rx","tx"}){
+                auto key=std::format("net.{}.{}",index,flow);
+                if(out.contains(key))out["net."+flow]=out.at(key);
+            }
+        }
         net.swap(next);
     }
 };
@@ -237,9 +283,17 @@ Snapshot Sensors::sample() {
     MEMORYSTATUSEX mem{sizeof(MEMORYSTATUSEX)};
     if(GlobalMemoryStatusEx(&mem)) {
         out["ram.used"]={(mem.ullTotalPhys-mem.ullAvailPhys)/GiB,"GiB",{}};
+        out["ram.available"]={mem.ullAvailPhys/GiB,"GiB",{}};
+        if(mem.ullTotalPhys)out["ram.percent"]={100.*(mem.ullTotalPhys-mem.ullAvailPhys)/mem.ullTotalPhys,"%",{}};
         out["ram.total"]={mem.ullTotalPhys/GiB,"GiB",{}};
     } else out["ram.used"]={{},"GiB",errorCode(GetLastError())};
-    impl->disk.sample(out);
+    PERFORMANCE_INFORMATION pi{};
+    if(GetPerformanceInfo(&pi,sizeof(pi))){
+        out["ram.commit"]={pi.CommitTotal*(pi.PageSize/GiB),"GiB",{}};
+        out["ram.limit"]={pi.CommitLimit*(pi.PageSize/GiB),"GiB",{}};
+        if(pi.CommitLimit)out["ram.pressure"]={100.*pi.CommitTotal/pi.CommitLimit,"%",{}};
+    }
+    impl->counters.sample(out);
     impl->network(out);
     if(impl->retry && steady_clock::now()>=impl->retryAt) {
         impl->nv.open(devices);impl->retry=false;

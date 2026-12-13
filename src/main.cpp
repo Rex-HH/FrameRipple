@@ -1,3 +1,4 @@
+#include "config/settings.hpp"
 #include "providers/sensors.hpp"
 #include "domain/frames.hpp"
 #include "render/window.hpp"
@@ -74,10 +75,12 @@ int wmain(int argc,wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     try {
         std::wstring cmd=argc<2?L"live":argv[1];
+        if(cmd==L"check-settings" && argc==3){loadSettings(argv[2]);return 0;}
         if(cmd==L"probe" && argc<=3) return probe(argc==3?parse(argv[2],2,3600):3);
         if(cmd==L"analyze" && argc==3) return analyze(argv[2]);
         if(cmd==L"live" || cmd==L"bench" || cmd==L"pulse") {
             WindowOptions o;
+            o.preferences=argc==1;
             if(argc==1) {
                 DWORD names[2]{};
                 if(GetConsoleProcessList(names,2)==1) FreeConsole();
@@ -87,6 +90,7 @@ int wmain(int argc,wchar_t** argv) {
             for(int i=2;i<argc;i++) {
                 std::wstring k=argv[i];
                 if(k==L"--gdi" && !o.pulse) o.gdi=true;
+                else if(k==L"--config" && o.live && i+1<argc) o.path=argv[++i];
                 else if(k==L"--light") o.light=true;
                 else if(k==L"--hardware" && o.live) o.hardware=true;
                 else if(k==L"--pid" && o.live && i+1<argc) o.pid=parse(argv[++i],1,INT_MAX);
@@ -101,7 +105,7 @@ int wmain(int argc,wchar_t** argv) {
             return window(o);
         }
         std::cout<<"FrameRipple | 微澜 游戏预览\nprobe [2..3600] | analyze <v1.csv>\n"
-                   "live [--gpu N] [--hardware] [--pid N] [--target FPS] | bench | pulse\n"
+                   "live [--gpu N] [--hardware] [--pid N] [--target FPS] [--config 文件] | bench | pulse\n"
                    "选项 --screen N --seconds N --light --gdi --hz 0..10\n";
         return cmd==L"help"?0:1;
     } catch(const std::exception& e) {std::cerr<<"错误 "<<e.what()<<"\n";return 1;}

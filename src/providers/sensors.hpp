@@ -16,6 +16,7 @@ struct Screen {
     bool primary;
     std::string adapter;
     double hz;
+    std::string name;
 };
 std::vector<Screen> screens();
 class Sensors {

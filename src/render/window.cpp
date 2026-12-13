@@ -19,6 +19,7 @@ using Clock=steady_clock;
 struct State {
     bool redraw=true,light=false,stop=false,toggleScreen=false;
     bool display=true,review=false,toggleSource=false,save=false;
+    bool studio=false,reload=false;
     int seek=0;
 };
 LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM key,LPARAM param) {
@@ -30,7 +31,10 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM key,LPARAM param) {
     if(state) switch(msg) {
         case WM_DISPLAYCHANGE: // 先关闭，避免断屏后全屏窗口覆盖主屏。
         case WM_CLOSE: state->stop=true;return 0;
+        case reloadMessage: state->reload=true;return 0;
+        case WM_RBUTTONUP: state->studio=true;return 0;
         case WM_KEYDOWN:
+            if(key=='S' && !(param&(1<<30)))state->studio=true;
             if(key==VK_ESCAPE) state->stop=true;
             if(key=='L' && !(param&(1<<30))){state->light=!state->light;state->redraw=true;}
             if(key=='F' && !(param&(1<<30))) state->toggleScreen=true;
@@ -98,20 +102,49 @@ struct PulseTimer {
     }
 };
 }
-int window(const WindowOptions& o){
+int window(const WindowOptions& options){
+    auto o=options;
+    Settings cfg=defaults();
     State state{true,o.light};
+    if(o.preferences){
+        if(auto prior=FindWindowW(L"FrameRippleMonitor3",nullptr)){
+            if(IsIconic(prior))ShowWindow(prior,SW_RESTORE);
+            SetForegroundWindow(prior);
+            return 0;
+        }
+    }
+    auto displays=screens();
+    bool invalid=false,missing=false;
+    std::filesystem::path path(o.path);
+    if(o.preferences || !o.path.empty()){
+        if(o.preferences){
+            try {
+                path=configPath();
+                if(std::filesystem::exists(path))cfg=loadSettings(path);
+            } catch(const std::exception&){invalid=true;}
+        } else cfg=loadSettings(o.path);
+        o.target=cfg.target;o.hz=cfg.hz;o.hardware=!cfg.capture;
+        state.light=cfg.light;state.display=cfg.display;
+        o.screen=-1;
+        if(!cfg.screen.empty()){
+            for(size_t i=0;i<displays.size();++i){
+                auto& s=displays[i];
+                if(!s.primary && s.name==cfg.screen && s.width*5==s.height*8)o.screen=int(i);
+            }
+            missing=o.screen<0;
+        }
+    }
     auto h=GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
-    wc.hInstance=h;wc.lpfnWndProc=procedure;wc.lpszClassName=L"FrameRippleMonitor";
+    wc.hInstance=h;wc.lpfnWndProc=procedure;wc.lpszClassName=o.preferences?L"FrameRippleMonitor3":L"FrameRippleExperiment";
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     if(!RegisterClassW(&wc)) throw std::runtime_error("窗口注册失败");
-    auto displays=screens();
     if(o.screen>=int(displays.size())) throw std::invalid_argument("屏幕不存在，请运行 probe");
     bool fullscreen=o.screen>=0;
     int w=o.pulse?640:o.live?1152:1920;
     int height=w*5/8,x=CW_USEDEFAULT,y=CW_USEDEFAULT;
     constexpr DWORD previewStyle=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    constexpr auto title=L"微澜   G 采集   Tab 显示/提交   R 回看   ← → 移动   E 导出   F 副屏   L 配色   Esc 退出";
+    constexpr auto title=L"微澜   S 设置   G 采集   Tab 显示/提交   R 回看   ← → 移动   E 导出   F 副屏   L 配色   Esc 退出";
     DWORD style=previewStyle;
     if(fullscreen) {
         auto& s=displays[o.screen];
@@ -137,6 +170,7 @@ int window(const WindowOptions& o){
     if(o.live && !o.seconds) ShowWindow(win.hwnd,SW_SHOWNORMAL);
     else SetWindowPos(win.hwnd,HWND_BOTTOM,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     Scene scene(o.gpu);
+    scene.layout(cfg);
     std::unique_ptr<Source> source;
     if(o.live && !o.hardware) source=std::make_unique<Source>(o.pid,o.target);
     History history;
@@ -145,6 +179,8 @@ int window(const WindowOptions& o){
     auto notify=[&](std::wstring text){
         message=std::move(text);clearMessage=Clock::now()+seconds(4);state.redraw=true;
     };
+    if(invalid)notify(L"设置文件无效，已使用默认布局   /   S 重新设置");
+    if(missing)notify(L"指定副屏不可用，已回到窗口预览");
     std::shared_ptr<const Capture> captured;
     RECT saved{};
     if(!fullscreen) GetWindowRect(win.hwnd,&saved);
@@ -183,6 +219,32 @@ int window(const WindowOptions& o){
         }
         auto now=Clock::now();
         if(state.stop || now>=finish) break;
+        bool byName=false;
+        if(state.studio && o.live){
+            state.studio=false;
+            if(!openStudio())notify(L"请将设置程序放在微澜同一目录");
+            else if(!o.preferences)notify(L"命令行实例保留实验参数，设置将用于双击启动的窗口");
+        }
+        if(state.reload && !path.empty()){
+            state.reload=false;
+            try {
+                auto fresh=loadSettings(path);
+                // 纯外观调整不打断帧采集。变更目标时清空旧阈值下的事件。
+                if(o.target!=fresh.target || bool(source && source->active())!=fresh.capture){
+                    source.reset();captured.reset();
+                    if(o.target!=fresh.target)history=History{};
+                    if(fresh.capture)source=std::make_unique<Source>(o.pid,fresh.target);
+                }
+                history.resume();
+                o.target=fresh.target;o.hz=fresh.hz;
+                period=microseconds(1000000/o.hz);next=Clock::now();
+                state.light=fresh.light;state.display=fresh.display;
+                byName=fresh.screen.empty()?fullscreen:!fullscreen || fresh.screen!=cfg.screen;
+                state.toggleScreen=byName;
+                cfg=std::move(fresh);scene.layout(cfg);
+                notify(L"设置已应用");
+            } catch(const std::exception&){notify(L"无法应用设置，请检查配置文件");}
+        }
         if(state.toggleSource && o.live){
             state.toggleSource=false;
             if(!source)source=std::make_unique<Source>(o.pid,o.target);
@@ -205,17 +267,18 @@ int window(const WindowOptions& o){
         if(state.seek){history.seek(state.seek);state.seek=0;}
         if(state.toggleScreen && o.live) {
             state.toggleScreen=false;
-            if(!fullscreen){
+            if(byName ? !cfg.screen.empty() : !fullscreen){
                 // 只有一个明确匹配的副屏时才切换，避免覆盖其他工作区。
                 auto candidates=screens();
-                std::erase_if(candidates,[](auto& s){
+                std::erase_if(candidates,[&](auto& s){
+                    if(byName)return s.primary || s.name!=cfg.screen || s.width*5!=s.height*8;
                     return s.primary || s.width!=1920 || s.height!=1200;
                 });
                 if(candidates.size()!=1){
-                    notify(L"未找到唯一的 1920×1200 扩展副屏");
+                    notify(byName?L"指定副屏不可用，请重新选择":L"未找到唯一的 1920×1200 扩展副屏");
                     continue;
                 }
-                GetWindowRect(win.hwnd,&saved);
+                if(!fullscreen)GetWindowRect(win.hwnd,&saved);
                 auto& target=candidates.front();
                 x=target.left;y=target.top;w=target.width;height=target.height;
                 style=WS_POPUP;
@@ -223,7 +286,7 @@ int window(const WindowOptions& o){
                 w=1152;height=720;style=previewStyle;
                 x=saved.right?saved.left:40;y=saved.right?saved.top:40;
             }
-            fullscreen=!fullscreen;
+            fullscreen=style==WS_POPUP;
             c.reset();
             rect={0,0,w,height};
             AdjustWindowRect(&rect,style,false);

@@ -3,6 +3,7 @@
 param(
     [ValidateSet(0,1,2,4,10)][int[]]$Rate=@(0,1,4),
     [ValidateRange(15,300)][int]$Seconds=20,
+    [switch]$LiveHardware,
     [string]$Exe=(Join-Path $PSScriptRoot '../build/Release/FrameRipple.exe')
 )
 $ErrorActionPreference='Stop'
@@ -19,6 +20,10 @@ function Read-RippleEngines([int]$ProcessId) {
 foreach($hz in $Rate){
     foreach($backend in 'D2D','GDI'){
         $opts=@('bench','--hz',$hz,'--seconds',$Seconds)
+        if($LiveHardware){
+            if($hz -eq 0){continue}
+            $opts=@('live','--hardware','--hz',$hz,'--seconds',$Seconds)
+        }
         if($backend -eq 'GDI'){$opts+='--gdi'}
         $log=Join-Path $root ("bench-"+[Guid]::NewGuid().ToString('N')+'.log')
         $p=Start-Process -FilePath $Exe -ArgumentList $opts -PassThru -WindowStyle Hidden -RedirectStandardOutput $log

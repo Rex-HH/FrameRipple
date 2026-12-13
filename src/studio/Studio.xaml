@@ -1,0 +1,139 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="微澜  ·  布局与设置" Width="1240" Height="830" MinWidth="930" MinHeight="590"
+ WindowStartupLocation="CenterScreen" Background="#EFF3F5" Foreground="#16313B"
+ FontFamily="Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Height" Value="36"/><Setter Property="Margin" Value="4,0"/>
+   <Setter Property="Background" Value="#FFFFFF"/><Setter Property="Foreground" Value="#284754"/>
+   <Setter Property="BorderBrush" Value="#D6E1E5"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="14,0"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+       BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="#149880"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".7"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".42"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Padding" Value="7,4"/><Setter Property="BorderBrush" Value="#CCDCE1"/>
+   <Setter Property="Height" Value="33"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style TargetType="ComboBox">
+   <Setter Property="Height" Value="33"/><Setter Property="Padding" Value="8,4"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style TargetType="Separator"><Setter Property="Margin" Value="0,15"/><Setter Property="Background" Value="#E5ECEF"/></Style>
+  <Style x:Key="Section" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Margin" Value="0,0,0,10"/>
+  </Style>
+  <Style x:Key="Note" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="#5B7380"/><Setter Property="FontSize" Value="13"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+ </Window.Resources>
+ <DockPanel LastChildFill="True" Background="#EFF3F5">
+  <Border DockPanel.Dock="Top" Background="White" Padding="24,17" BorderBrush="#DEE7EA" BorderThickness="0,0,0,1">
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+     <Button Name="Diagnostic" Foreground="#634DA0" ToolTip="载入掉帧排查主题，可撤销">掉帧排查</Button><Button Name="Reset">默认主题</Button><Button Name="Import">导入主题</Button><Button Name="Export">导出主题</Button>
+     <Button Name="Apply" Background="#006F64" BorderBrush="#006F64" Foreground="White" FontWeight="Bold" Padding="22,0" Margin="14,0,0,0">保存并应用</Button>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal">
+     <Path Stroke="#008979" StrokeThickness="3.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+       VerticalAlignment="Center" Data="M 1 11 V 20 M 8 6 V 25 M 15 0 V 31 M 22 6 V 25 M 29 11 V 20"/>
+     <TextBlock FontSize="23" Margin="14,0" FontWeight="Bold" VerticalAlignment="Center">微澜</TextBlock>
+     <TextBlock Foreground="#5F7682" VerticalAlignment="Center">布局与设置</TextBlock>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#DEE7EA" BorderThickness="0,1,0,0" Padding="24,12">
+   <DockPanel>
+    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}">FRAME RIPPLE    /    0.3</TextBlock>
+    <TextBlock Name="Status" Foreground="#126A61" TextWrapping="Wrap"/>
+   </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Right" Background="White" Width="324" BorderBrush="#DEE7EA" BorderThickness="1,0,0,0">
+   <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="20,18">
+     <TextBlock Name="Title" Style="{StaticResource Section}">指标卡片</TextBlock>
+     <ComboBox Name="Metric" MaxDropDownHeight="340"/>
+     <Grid Name="Geometry">
+      <StackPanel>
+       <ComboBox Name="Kind" Margin="0,9,0,0"/>
+       <UniformGrid Rows="2" Columns="4" Margin="0,10,0,0">
+        <TextBlock Style="{StaticResource Note}">横向 X</TextBlock>
+        <TextBlock Style="{StaticResource Note}">纵向 Y</TextBlock>
+        <TextBlock Style="{StaticResource Note}">宽度</TextBlock>
+        <TextBlock Style="{StaticResource Note}">高度</TextBlock>
+        <TextBox Name="X" Margin="0,0,5,0"/><TextBox Name="Y" Margin="0,0,5,0"/>
+        <TextBox Name="W" Margin="0,0,5,0"/><TextBox Name="H"/>
+       </UniformGrid>
+       <UniformGrid Columns="2" Margin="0,11,0,0">
+        <Button Name="Add" Margin="0,0,4,0" Foreground="#006D62">＋ 添加卡片</Button>
+        <Button Name="Remove" Margin="4,0,0,0" Foreground="#A54242">删除卡片</Button>
+       </UniformGrid>
+      </StackPanel>
+     </Grid>
+     <Separator/>
+     <TextBlock Style="{StaticResource Section}">主题外观</TextBlock>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <StackPanel>
+       <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6">配色</TextBlock>
+       <ComboBox Name="Palette"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+       <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6">背景色 · 可留空</TextBlock>
+       <TextBox Name="Bg" MaxLength="7" ToolTip="输入 #RRGGBB，留空跟随配色"/>
+      </StackPanel>
+     </Grid>
+     <Separator/>
+     <TextBlock Style="{StaticResource Section}">显示与采集</TextBlock>
+     <ComboBox Name="Screen"/>
+     <Grid Margin="0,12,0,12">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <StackPanel>
+       <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6">目标帧率 · FPS</TextBlock>
+       <TextBox Name="Target" ToolTip="用来计算长帧阈值，范围 1 到 1000"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+       <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6">刷新上限 · Hz</TextBlock>
+       <TextBox Name="Hz" ToolTip="界面刷新上限 1 到 10，硬件仍每秒采样"/>
+      </StackPanel>
+     </Grid>
+     <CheckBox Name="Capture" Margin="0,2,0,10">自动采集《三角洲行动》</CheckBox>
+     <CheckBox Name="Display">优先显示帧率（取消后看提交帧率）</CheckBox>
+    </StackPanel>
+   </ScrollViewer>
+  </Border>
+  <Grid Margin="24,19">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <DockPanel Margin="-4,0,-4,16">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+     <Button Name="Back">↶  撤销</Button>
+     <Button Name="Next">下一张</Button>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal">
+     <Button Name="Hardware" Padding="22,0">硬件页</Button><Button Name="Game" Padding="22,0">游戏页</Button>
+    </StackPanel>
+   </DockPanel>
+   <Viewbox Grid.Row="1" Stretch="Uniform"><Canvas Name="Board" Width="1920" Height="1200" ClipToBounds="True"/></Viewbox>
+   <DockPanel Grid.Row="2" Margin="0,14,0,2">
+    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}">1920 × 1200   /   模拟数据</TextBlock>
+    <TextBlock Name="Hint" Style="{StaticResource Note}" TextWrapping="Wrap"/>
+   </DockPanel>
+  </Grid>
+ </DockPanel>
+</Window>
