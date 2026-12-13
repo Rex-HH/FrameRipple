@@ -29,7 +29,7 @@ void Scene::replay(int tick) {
     values=std::move(s);history.clear();
     for(int t=tick-59;t<=tick;t++) history.push_back(wave(t));
 }
-void Scene::draw(Canvas& c,bool light,bool live,bool pulse) const {
+void Scene::draw(Canvas& c,bool light,bool live,bool pulse,const std::wstring& hint) const {
     unsigned bg=light?0xE5EEEF:0x08141B, tile=light?0xFAFDFE:0x10232C;
     unsigned ink=light?0x142D37:0xF2F8FA, muted=light?0x48616C:0xACC4CE;
     unsigned sea=light?0x007665:0x60E3CE, grid=light?0xCCDDDF:0x29434E;
@@ -44,6 +44,7 @@ void Scene::draw(Canvas& c,bool light,bool live,bool pulse) const {
     }
     c.text(146,32,44,L"微澜",ink,true);
     c.text(270,44,32,L"FRAME RIPPLE",muted,true);
+    if(!hint.empty())c.text(616,42,32,hint,muted);
     c.text(1460,40,36,live?L"实时硬件   /   1 Hz":pulse?L"节拍测试   /   模拟数据":L"绘制基准   /   模拟数据",sea,true);
     c.box(48,128,574,474,tile);
     c.text(94,171,44,L"GPU 负载",muted);

@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include "scene.hpp"
+#include "frames/source.hpp"
 #include "domain/frames.hpp"
 #include <format>
 #include <chrono>
@@ -7,6 +8,9 @@
 #include <atomic>
 #include <thread>
 #include <condition_variable>
+#include <shlobj.h>
+#include <filesystem>
+#include <fstream>
 
 namespace ripple {
 namespace {
@@ -14,6 +18,8 @@ using namespace std::chrono;
 using Clock=steady_clock;
 struct State {
     bool redraw=true,light=false,stop=false,toggleScreen=false;
+    bool display=true,review=false,toggleSource=false,save=false;
+    int seek=0;
 };
 LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM key,LPARAM param) {
     auto* state=reinterpret_cast<State*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
@@ -28,6 +34,12 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM key,LPARAM param) {
             if(key==VK_ESCAPE) state->stop=true;
             if(key=='L' && !(param&(1<<30))){state->light=!state->light;state->redraw=true;}
             if(key=='F' && !(param&(1<<30))) state->toggleScreen=true;
+            if(key=='G' && !(param&(1<<30))) state->toggleSource=true;
+            if(key=='R' && !(param&(1<<30))) state->review=true;
+            if(key=='E' && !(param&(1<<30))) state->save=true;
+            if(key==VK_TAB && !(param&(1<<30)))state->display=!state->display;
+            if(key==VK_LEFT || key==VK_RIGHT)state->seek+=key==VK_LEFT?-1:1;
+            state->redraw=true;
             return 0;
         case WM_ERASEBKGND: return 1;
         case WM_PAINT: {
@@ -49,6 +61,21 @@ struct WindowOwner {
     HWND hwnd;
     ~WindowOwner(){if(hwnd) DestroyWindow(hwnd);}
 };
+void save(const std::deque<Record>& rows,int gpu) {
+    PWSTR str=nullptr;
+    if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&str)))
+        throw std::runtime_error("无法获取本地目录");
+    std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> guard(str,CoTaskMemFree);
+    auto folder=std::filesystem::path(str)/L"FrameRipple"/L"Exports";
+    std::filesystem::create_directories(folder);
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    auto file=folder/std::format(L"session-{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}-{}.csv",
+        time.wYear,time.wMonth,time.wDay,time.wHour,time.wMinute,time.wSecond,time.wMilliseconds,
+        GetCurrentProcessId());
+    std::ofstream out(file);
+    writeHistory(out,rows,gpu);
+}
 // 精细等待仅给 60 Hz 节拍校验使用，不修改系统计时周期。
 struct PulseTimer {
     HANDLE timer{};
@@ -84,7 +111,7 @@ int window(const WindowOptions& o){
     int w=o.pulse?640:o.live?1152:1920;
     int height=w*5/8,x=CW_USEDEFAULT,y=CW_USEDEFAULT;
     constexpr DWORD previewStyle=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    constexpr auto title=L"微澜   /   硬件监控      F 副屏切换     L 配色     Esc 退出";
+    constexpr auto title=L"微澜   G 采集   Tab 显示/提交   R 回看   ← → 移动   E 导出   F 副屏   L 配色   Esc 退出";
     DWORD style=previewStyle;
     if(fullscreen) {
         auto& s=displays[o.screen];
@@ -110,11 +137,20 @@ int window(const WindowOptions& o){
     if(o.live && !o.seconds) ShowWindow(win.hwnd,SW_SHOWNORMAL);
     else SetWindowPos(win.hwnd,HWND_BOTTOM,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     Scene scene(o.gpu);
+    std::unique_ptr<Source> source;
+    if(o.live && !o.hardware) source=std::make_unique<Source>(o.pid,o.target);
+    History history;
+    std::wstring message;
+    auto clearMessage=Clock::time_point::min();
+    auto notify=[&](std::wstring text){
+        message=std::move(text);clearMessage=Clock::now()+seconds(4);state.redraw=true;
+    };
+    std::shared_ptr<const Capture> captured;
     RECT saved{};
     if(!fullscreen) GetWindowRect(win.hwnd,&saved);
     // 传感器独立线程仅发布最近一次快照，绘制线程不等待驱动。
-    std::atomic<std::shared_ptr<const Snapshot>> latest;
-    std::shared_ptr<const Snapshot> seen;
+    std::atomic<std::shared_ptr<const Sample>> latest;
+    std::shared_ptr<const Sample> seen;
     std::jthread sampling;
     if(o.live) sampling=std::jthread([&](std::stop_token stop) {
         try {
@@ -124,12 +160,13 @@ int window(const WindowOptions& o){
             std::unique_lock lock(mutex);
             while(!stop.stop_requested()){
                 auto next=Clock::now()+seconds(1);
-                latest.store(std::make_shared<const Snapshot>(sensors.sample()));
+                auto values=sensors.sample();
+                latest.store(std::make_shared<const Sample>(nowMs(),std::move(values)));
                 cv.wait_until(lock,stop,next,[]{return false;});
             }
         } catch(const std::exception& e){
             std::cerr<<"采集终止 "<<e.what()<<'\n';
-            latest.store(std::make_shared<const Snapshot>());
+            latest.store(std::make_shared<const Sample>());
         }
     });
     // 首次绘制计入总提交，耗时分位与进程 CPU 另排除首帧资源创建。
@@ -146,6 +183,26 @@ int window(const WindowOptions& o){
         }
         auto now=Clock::now();
         if(state.stop || now>=finish) break;
+        if(state.toggleSource && o.live){
+            state.toggleSource=false;
+            if(!source)source=std::make_unique<Source>(o.pid,o.target);
+            else source->toggle();
+            history.resume();
+        }
+        if(state.review){
+            if(!history.available())notify(L"暂无记录，游戏在前台产生有效帧后可回看");
+            history.toggle(state.display);state.review=false;
+        }
+        if(state.save && o.live){
+            state.save=false;
+            if(!history.available())notify(L"暂无游戏帧记录");
+            else try {
+                save(history.entries(),o.gpu);
+                notify(L"已导出到 %LOCALAPPDATA%\\FrameRipple\\Exports");
+            } catch(const std::exception&) {notify(L"导出失败，请检查本地目录权限与可用空间");}
+        }
+        if(!message.empty() && now>=clearMessage){message.clear();state.redraw=true;}
+        if(state.seek){history.seek(state.seek);state.seek=0;}
         if(state.toggleScreen && o.live) {
             state.toggleScreen=false;
             if(!fullscreen){
@@ -155,7 +212,7 @@ int window(const WindowOptions& o){
                     return s.primary || s.width!=1920 || s.height!=1200;
                 });
                 if(candidates.size()!=1){
-                    SetWindowTextW(win.hwnd,L"微澜   /   未找到唯一的 1920×1200 扩展副屏，使用 probe 核对屏幕");
+                    notify(L"未找到唯一的 1920×1200 扩展副屏");
                     continue;
                 }
                 GetWindowRect(win.hwnd,&saved);
@@ -182,7 +239,16 @@ int window(const WindowOptions& o){
             if(o.live){
                 auto current=latest.load();
                 if(current && current!=seen) {
-                    scene.update(*current);seen=current;state.redraw=true;
+                    scene.update(current->values);seen=current;history.add(current);
+                    if(!history.reviewing())state.redraw=true;
+                }
+                if(source){
+                    auto capture=source->snapshot();
+                    if(capture && capture!=captured){
+                        captured=capture;
+                        history.add(captured);
+                        if(!history.reviewing())state.redraw=true;
+                    }
                 }
             } else {
                 scene.replay(tick++);state.redraw=true;
@@ -196,7 +262,26 @@ int window(const WindowOptions& o){
         }
         if(state.redraw && !IsIconic(win.hwnd)){
             auto before=Clock::now();
-            scene.draw(*c,state.light,o.live,o.pulse);
+            auto past=history.current();
+            auto view=past?past->data:captured;
+            if(view && view->phase==Phase::Collecting && view->frame.present.count){
+                scene.drawGame(*c,state.light,*view,state.display,o.target,past,history.offset());
+            } else {
+                std::wstring hint;
+                if(o.live){
+                    if(!source || !source->active())hint=L"游戏采集关闭   ·   G 开启";
+                    else if(!view || view->phase==Phase::Idle)hint=L"等待《三角洲行动》进入前台";
+                    else if(view->phase==Phase::Failed)hint=std::format(L"采集受限   /   错误 {}",view->error);
+                    else if(view->phase==Phase::Exited)hint=L"目标已退出";
+                    else hint=L"正在等待游戏帧";
+                    if(history.available())hint+=L"    ·    R 回看";
+                }
+                scene.draw(*c,state.light,o.live,o.pulse,hint);
+            }
+            if(!message.empty()){
+                c->box(48,20,1824,90,state.light?0xFAFDFE:0x10232C);
+                c->text(88,37,38,message,state.light?0x007665:0x60E3CE,true);
+            }
             c->present();
             auto after=Clock::now();
             if(!submits) {
