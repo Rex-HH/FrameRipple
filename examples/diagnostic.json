@@ -1,0 +1,17 @@
+{
+  "version":1,
+  "palette":"iris",
+  "background":"",
+  "hardware":[
+    {"key":"ram.pressure","kind":"bar","x":48,"y":128,"w":574,"h":474},
+    {"key":"cpu.peak","kind":"line","x":646,"y":128,"w":1226,"h":474},
+    {"key":"gpu.busy","kind":"bar","x":48,"y":626,"w":574,"h":262},
+    {"key":"gpu.temperature","kind":"number","x":646,"y":626,"w":601,"h":262},
+    {"key":"gpu.power","kind":"number","x":1271,"y":626,"w":601,"h":262},
+    {"key":"ram.available","kind":"number","x":48,"y":912,"w":438,"h":240},
+    {"key":"gpu.vram.percent","kind":"bar","x":510,"y":912,"w":438,"h":240},
+    {"key":"disk.latency.read","kind":"number","x":972,"y":912,"w":438,"h":240},
+    {"key":"disk.queue","kind":"number","x":1434,"y":912,"w":438,"h":240}
+  ],
+  "game":["gpu.busy","cpu.peak","ram.pressure","disk.latency.read"]
+}

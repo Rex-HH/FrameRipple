@@ -1,0 +1,5 @@
+#pragma once
+namespace ripple {
+inline constexpr char catalogJson[]=R"fr(@CATALOG@)fr";
+inline constexpr char defaultJson[]=R"fr(@DEFAULT_THEME@)fr";
+}

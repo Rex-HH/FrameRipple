@@ -32,6 +32,7 @@ int main()try{
     History history;
     auto past=std::make_shared<Sample>();
     past->at=now-50;past->values["cpu.busy"].value=37.25;
+    past->values["ram.pressure"].value=91.25;
     history.add(past);
     auto future=std::make_shared<Sample>();
     future->at=now+200;future->values["cpu.busy"].value=99;
@@ -53,6 +54,8 @@ int main()try{
     std::ostringstream csv;
     writeHistory(csv,history.entries(),0);
     require(csv.str().find("37.250")!=std::string::npos &&
+            csv.str().find("commit_pct")!=std::string::npos &&
+            csv.str().find("91.250")!=std::string::npos &&
             csv.str().find("123456")==std::string::npos,"export");
     auto late=b;late.at+=121000;late.present.age=0;
     append(late);

@@ -1,0 +1,17 @@
+{
+  "version":1,
+  "palette":"ocean",
+  "background":"",
+  "hardware":[
+    {"key":"gpu.busy","kind":"number","x":48,"y":128,"w":574,"h":474},
+    {"key":"gpu.busy","kind":"line","x":646,"y":128,"w":1226,"h":474},
+    {"key":"gpu.temperature","kind":"number","x":48,"y":626,"w":574,"h":262},
+    {"key":"gpu.power","kind":"number","x":646,"y":626,"w":601,"h":262},
+    {"key":"cpu.busy","kind":"bar","x":1271,"y":626,"w":601,"h":262},
+    {"key":"gpu.vram.used","kind":"number","x":48,"y":912,"w":438,"h":240},
+    {"key":"ram.used","kind":"number","x":510,"y":912,"w":438,"h":240},
+    {"key":"disk.read","kind":"number","x":972,"y":912,"w":438,"h":240},
+    {"key":"cpu.peak","kind":"bar","x":1434,"y":912,"w":438,"h":240}
+  ],
+  "game":["gpu.busy","gpu.temperature","cpu.busy","ram.used"]
+}

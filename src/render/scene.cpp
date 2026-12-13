@@ -4,15 +4,33 @@
 #include <algorithm>
 
 namespace ripple {
-Scene::Scene(int index):gpu(std::format("gpu.{}.",index)){}
+Scene::Scene(int index):config(defaults()),gpu(std::format("gpu.{}.",index)){}
 std::optional<double> Scene::read(const std::string& key) const {
     auto it=values.find(key);
     return it==values.end()?std::nullopt:it->second.value;
 }
+std::string Scene::resolve(const std::string& key)const{
+    return key.starts_with("gpu.")?gpu+key.substr(4):key;
+}
+void Scene::layout(const Settings& settings){
+    config=settings;
+    // 仅丢弃不再显示的曲线，换色时保留历史。
+    std::erase_if(history,[&](const auto& pair){
+        return std::none_of(config.tiles.begin(),config.tiles.end(),[&](const Tile& t){
+            return t.kind=="line" && t.metric.key==pair.first;
+        });
+    });
+}
 void Scene::update(Snapshot next) {
     values=std::move(next);
-    history.push_back(read(gpu+"busy"));
-    if(history.size()>60) history.pop_front();
+    std::map<std::string,bool> added;
+    for(auto& item:config.tiles){
+        if(item.kind!="line" || added[item.metric.key])continue;
+        auto& points=history[item.metric.key];
+        points.push_back(read(resolve(item.metric.key)));
+        if(points.size()>60)points.pop_front();
+        added[item.metric.key]=true;
+    }
 }
 void Scene::replay(int tick) {
     // 仅供基准与节拍窗口，固定输入保证两个后端相同。
@@ -27,60 +45,71 @@ void Scene::replay(int tick) {
     s["disk.read"].value=42+37*std::cos(tick*.46);
     s[gpu+"fan.target"].value=52+5*std::cos(tick*.24);
     values=std::move(s);history.clear();
-    for(int t=tick-59;t<=tick;t++) history.push_back(wave(t));
+    for(int t=tick-59;t<=tick;t++) history["gpu.busy"].push_back(wave(t));
 }
 void Scene::draw(Canvas& c,bool light,bool live,bool pulse,const std::wstring& hint) const {
-    unsigned bg=light?0xE5EEEF:0x08141B, tile=light?0xFAFDFE:0x10232C;
-    unsigned ink=light?0x142D37:0xF2F8FA, muted=light?0x48616C:0xACC4CE;
-    unsigned sea=light?0x007665:0x60E3CE, grid=light?0xCCDDDF:0x29434E;
-    auto label=[&](const std::string& key,int precision=0){
-        auto v=read(key);
-        return v?std::format(L"{:.{}f}",*v,precision):std::wstring(L"—");
-    };
-    c.begin(bg);
-    for(int i=0;i<5;i++) {
+    auto p=config.colors(light);
+    c.begin(p.bg);
+    for(int i=0;i<5;i++){
         int h=22+(2-std::abs(i-2))*17;
-        c.box(50+i*15,68-h/2,8,h,sea);
+        c.box(50+i*15,68-h/2,8,h,p.accent);
     }
-    c.text(146,32,44,L"微澜",ink,true);
-    c.text(270,44,32,L"FRAME RIPPLE",muted,true);
-    if(!hint.empty())c.text(616,42,32,hint,muted);
-    c.text(1460,40,36,live?L"实时硬件   /   1 Hz":pulse?L"节拍测试   /   模拟数据":L"绘制基准   /   模拟数据",sea,true);
-    c.box(48,128,574,474,tile);
-    c.text(94,171,44,L"GPU 负载",muted);
-    c.text(83,221,188,label(gpu+"busy"),sea,true);
-    c.text(482,356,60,L"%",muted);
-    c.text(94,493,39,read(gpu+"busy")?L"NVIDIA   /   NVML":L"设备或指标不可用",muted);
-    c.box(646,128,1226,474,tile);
-    c.text(696,173,43,L"GPU 负载趋势",ink,true);
-    c.text(1530,180,34,live?L"最近 60 个样本":L"基准回放",muted);
-    for(int i=0;i<3;i++) {
-        int y=282+125*i;
-        c.box(700,y,1010,2,grid);
-        c.text(1734,y-21,30,std::to_wstring(100-50*i)+L"%",muted);
+    c.text(146,32,44,L"微澜",p.ink,true);
+    c.text(270,44,32,L"FRAME RIPPLE",p.muted,true);
+    if(!hint.empty())c.text(616,42,31,hint,p.muted);
+    c.text(1450,40,34,live?L"实时硬件   /   S 设置":pulse?L"节拍测试   /   模拟数据":L"绘制基准   /   模拟数据",p.accent,true);
+    for(auto& item:config.tiles)card(c,item,p);
+}
+
+void Scene::card(Canvas& c,const Tile& t,Palette p,const Record* past)const{
+    auto& [m,kind,x,y,w,h]=t;
+    auto key=resolve(m.key);
+    auto current=read(key);
+    if(past){
+        current.reset();
+        if(past->hardware){
+            const auto& sample=past->hardware->values;
+            if(sample.contains(key))current=sample.at(key).value;
+        }
     }
-    auto y=[](double v){return 532-int(std::clamp(v,0.,100.)*2.5);};
-    for(size_t i=0;i<history.size();i++) {
-        int x=1705-17*int(history.size()-1-i);
-        if(!history[i]) continue;
-        int top=y(*history[i]);
-        c.box(x-2,top,5,533-top,grid);
-        if(i && history[i-1]) c.line(x-17,y(*history[i-1]),x,top,6,sea);
-        if(i+1==history.size()) c.box(x-6,top-6,12,12,sea);
+    int pad=std::min({36,w/12,h/8});
+    int label=std::min({42,h/6,(w-2*pad)/int(m.label.size()+1)});
+    auto number=current?std::format(L"{:.{}f}",*current,m.digits):L"—";
+    int width=w-2*pad;
+    c.box(x,y,w,h,p.tile);
+    c.text(x+pad,y+pad*2/3,label,m.label,p.muted);
+    if(kind=="line"){
+        auto legend=number+L" "+m.unit;
+        int size=std::min({label,36,int(width*.8/legend.size())});
+        bool showValue=width>=int(m.label.size())*label+int(legend.size()*size*.64)+24;
+        if(showValue)c.text(x+w-pad-int(legend.size()*size*.64),y+pad*2/3,size,legend,p.accent,true);
+        int top=y+pad+label*3/2,bottom=y+h-pad;
+        for(int level=0;level<3;level++)c.box(x+pad,top+level*(bottom-top)/2,width,2,p.grid);
+        if(!history.contains(m.key))return;
+        auto& points=history.at(m.key);
+        double maximum=m.limit;
+        if(!maximum){
+            for(auto v:points)if(v)maximum=std::max(maximum,*v);
+            maximum=std::max(1.,maximum*1.12);
+        }
+        auto ordinate=[&](double v){return bottom-int(std::clamp(v/maximum,0.,1.)*(bottom-top));};
+        auto px=[&](size_t i){return x+w-pad-(int(points.size()-i)-1)*width/59;};
+        for(size_t i=0;i<points.size();i++){
+            if(!points[i])continue;
+            int yy=ordinate(*points[i]);
+            if(i && points[i-1])c.line(px(i-1),ordinate(*points[i-1]),px(i),yy,4,p.accent);
+            if(i==points.size()-1)c.box(px(i)-5,yy-5,10,10,p.accent);
+        }
+        return;
     }
-    auto tileValue=[&](int x,int top,int width,int height,const wchar_t* title,
-                       const std::string& key,const wchar_t* unit,int precision=0){
-        c.box(x,top,width,height,tile);
-        c.text(x+38,top+29,40,title,muted);
-        c.text(x+34,top+78,width>500?84:68,label(key,precision),ink,true);
-        c.text(x+38,top+height-64,32,unit,muted);
-    };
-    tileValue(48,626,574,262,L"GPU 核心温度",gpu+"temperature",L"°C");
-    tileValue(646,626,601,262,L"显卡功耗",gpu+"power",L"W");
-    tileValue(1271,626,601,262,L"CPU 忙碌时间","cpu.busy",L"%");
-    tileValue(48,912,438,240,L"显存已用",gpu+"vram.used",L"GiB",1);
-    tileValue(510,912,438,240,L"内存已用","ram.used",L"GiB",1);
-    tileValue(972,912,438,240,L"磁盘读取","disk.read",L"MiB/s",1);
-    tileValue(1434,912,438,240,L"显卡风扇目标",gpu+"fan.target",L"%");
+    int numberSize=std::min({186,int(h*.395),int(width*1.43/number.size())});
+    c.text(x+pad,y+int(h*.265),numberSize,number,h>350?p.accent:p.ink,true);
+    int unit=std::clamp(h/8,24,38);
+    c.text(x+pad,y+h-pad/2-unit*3/2,unit,m.unit,p.muted);
+    if(kind=="bar" && current){
+        int left=x+pad+unit*2, span=width-unit*2;
+        c.box(left,y+h-pad-unit/2,span,10,p.grid);
+        c.box(left,y+h-pad-unit/2,int(span*std::clamp(*current/m.limit,0.,1.)),10,p.accent);
+    }
 }
 }
