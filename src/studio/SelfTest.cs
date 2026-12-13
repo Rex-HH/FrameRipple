@@ -34,11 +34,13 @@ partial class Studio {
         Check(cfg.theme.game[0]=="ram.pressure");
         Snapshot(Path.Combine(dir,"game.png"));
         var path=Path.Combine(dir,"settings.json");
+        Check(!cfg.archive);cfg.archive=true;
         cfg.capture=false;
         Store.Save(path,cfg);
         cfg.theme.palette="iris";
         cfg.theme.background="#171330";
         Store.Save(path,cfg);
+        Check(Store.Load(path).archive);
         Check(Store.Load(path).theme.background=="#171330");
         Check(Store.Load(path+".bak").theme.palette=="ocean");
         var theme=Path.Combine(dir,"export.json");

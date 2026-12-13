@@ -8,7 +8,9 @@ int main()try{
     auto cfg=defaults();
     check(cfg.tiles.size()==9 && cfg.game[0].key=="gpu.busy");
     check(cfg.target==144 && cfg.hz==4 && !cfg.light);
+    check(!cfg.archive);
     auto s=encodeDefault();
+    check(parseSettings(s.substr(0,1)+"\"archive\":true,"+s.substr(1)).archive);
     auto change=[&](std::string key,std::string value){
         auto copy=s;
         auto at=copy.find(key);

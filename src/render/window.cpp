@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "matches/recorder.hpp"
 #include "scene.hpp"
 #include "frames/source.hpp"
 #include "domain/frames.hpp"
@@ -19,7 +20,7 @@ using Clock=steady_clock;
 struct State {
     bool redraw=true,light=false,stop=false,toggleScreen=false;
     bool display=true,review=false,toggleSource=false,save=false;
-    bool studio=false,reload=false;
+    bool studio=false,reload=false,manual=false;
     int seek=0;
 };
 LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM key,LPARAM param) {
@@ -34,6 +35,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM key,LPARAM param) {
         case reloadMessage: state->reload=true;return 0;
         case WM_RBUTTONUP: state->studio=true;return 0;
         case WM_KEYDOWN:
+            if(key=='M' && !(param&(1<<30)))state->manual=true;
             if(key=='S' && !(param&(1<<30)))state->studio=true;
             if(key==VK_ESCAPE) state->stop=true;
             if(key=='L' && !(param&(1<<30))){state->light=!state->light;state->redraw=true;}
@@ -107,7 +109,7 @@ int window(const WindowOptions& options){
     Settings cfg=defaults();
     State state{true,o.light};
     if(o.preferences){
-        if(auto prior=FindWindowW(L"FrameRippleMonitor3",nullptr)){
+        if(auto prior=FindWindowW(L"FrameRippleMonitor4",nullptr)){
             if(IsIconic(prior))ShowWindow(prior,SW_RESTORE);
             SetForegroundWindow(prior);
             return 0;
@@ -136,7 +138,7 @@ int window(const WindowOptions& options){
     }
     auto h=GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
-    wc.hInstance=h;wc.lpfnWndProc=procedure;wc.lpszClassName=o.preferences?L"FrameRippleMonitor3":L"FrameRippleExperiment";
+    wc.hInstance=h;wc.lpfnWndProc=procedure;wc.lpszClassName=o.preferences?L"FrameRippleMonitor4":L"FrameRippleExperiment";
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     if(!RegisterClassW(&wc)) throw std::runtime_error("窗口注册失败");
     if(o.screen>=int(displays.size())) throw std::invalid_argument("屏幕不存在，请运行 probe");
@@ -144,7 +146,7 @@ int window(const WindowOptions& options){
     int w=o.pulse?640:o.live?1152:1920;
     int height=w*5/8,x=CW_USEDEFAULT,y=CW_USEDEFAULT;
     constexpr DWORD previewStyle=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    constexpr auto title=L"微澜   S 设置   G 采集   Tab 显示/提交   R 回看   ← → 移动   E 导出   F 副屏   L 配色   Esc 退出";
+    constexpr auto title=L"微澜   S 设置   M 对局   G 采集   Tab 显示/提交   R 回看   ← → 移动   E 导出   F 副屏   L 配色   Esc 退出";
     DWORD style=previewStyle;
     if(fullscreen) {
         auto& s=displays[o.screen];
@@ -171,8 +173,22 @@ int window(const WindowOptions& options){
     else SetWindowPos(win.hwnd,HWND_BOTTOM,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     Scene scene(o.gpu);
     scene.layout(cfg);
+    // 帧源借用记录器，析构时必须先停事件线程，再排空写入队列。
+    std::unique_ptr<Recorder> recorder;
     std::unique_ptr<Source> source;
-    if(o.live && !o.hardware) source=std::make_unique<Source>(o.pid,o.target);
+    unsigned savedReports=0;
+    bool warned=false,wasRecording=false;
+    auto startSource=[&](const Settings& prefs,int target){
+        if(prefs.archive || !o.reportDir.empty()){
+            auto folder=o.reportDir.empty()?configPath().parent_path()/L"Matches":std::filesystem::path(o.reportDir);
+            auto epoch=duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count()-int64_t(nowMs());
+            recorder=std::make_unique<Recorder>(folder,target,o.gpu,epoch);
+            savedReports=0;warned=false;wasRecording=false;
+            if(!o.reportDir.empty())recorder->manual();
+        }
+        source=std::make_unique<Source>(o.pid,target,recorder.get());
+    };
+    if(o.live && !o.hardware)startSource(cfg,o.target);
     History history;
     std::wstring message;
     auto clearMessage=Clock::time_point::min();
@@ -230,10 +246,10 @@ int window(const WindowOptions& options){
             try {
                 auto fresh=loadSettings(path);
                 // 纯外观调整不打断帧采集。变更目标时清空旧阈值下的事件。
-                if(o.target!=fresh.target || bool(source && source->active())!=fresh.capture){
-                    source.reset();captured.reset();
+                if(cfg.archive!=fresh.archive || o.target!=fresh.target || bool(source && source->active())!=fresh.capture){
+                    source.reset();recorder.reset();captured.reset();
                     if(o.target!=fresh.target)history=History{};
-                    if(fresh.capture)source=std::make_unique<Source>(o.pid,fresh.target);
+                    if(fresh.capture)startSource(fresh,fresh.target);
                 }
                 history.resume();
                 o.target=fresh.target;o.hz=fresh.hz;
@@ -247,9 +263,28 @@ int window(const WindowOptions& options){
         }
         if(state.toggleSource && o.live){
             state.toggleSource=false;
-            if(!source)source=std::make_unique<Source>(o.pid,o.target);
+            if(!source)startSource(cfg,o.target);
             else source->toggle();
             history.resume();
+        }
+        if(state.manual && o.live){
+            state.manual=false;
+            if(!recorder || !source->active())notify(L"请先在设置中开启游戏采集和自动保存对局报告");
+            else if(recorder->error())notify(L"报告写入已暂停，请检查磁盘和对局目录");
+            else{
+                notify(recorder->active()?L"正在结束本局并生成报告":L"已手动开始，回到游戏后记录，再按 M 结束");
+                recorder->manual();
+            }
+        }
+        if(recorder){
+            if(!warned && recorder->error()){
+                warned=true;notify(L"报告保存已暂停，请检查目录容量、权限和磁盘空间");
+            }
+            if(recorder->saved()!=savedReports){
+                savedReports=recorder->saved();
+                notify(L"对局报告已生成   /   S 设置 → 打开对局报告文件夹");
+            }
+            if(wasRecording!=recorder->active()){wasRecording=recorder->active();state.redraw=true;}
         }
         if(state.review){
             if(!history.available())notify(L"暂无记录，游戏在前台产生有效帧后可回看");
@@ -303,6 +338,7 @@ int window(const WindowOptions& options){
                 auto current=latest.load();
                 if(current && current!=seen) {
                     scene.update(current->values);seen=current;history.add(current);
+                    if(recorder && current->at>0)recorder->sample(current->at,current->values);
                     if(!history.reviewing())state.redraw=true;
                 }
                 if(source){
@@ -341,6 +377,7 @@ int window(const WindowOptions& options){
                 }
                 scene.draw(*c,state.light,o.live,o.pulse,hint);
             }
+            if(recorder && recorder->active())c->box(24,43,8,50,state.light?0x007665:0x60E3CE);
             if(!message.empty()){
                 c->box(48,20,1824,90,state.light?0xFAFDFE:0x10232C);
                 c->text(88,37,38,message,state.light?0x007665:0x60E3CE,true);

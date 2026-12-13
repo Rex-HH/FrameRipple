@@ -1,0 +1,4 @@
+#pragma once
+namespace ripple {
+constexpr char reportPage[]=R"RIPPLE(@REPORT_HTML@)RIPPLE";
+}

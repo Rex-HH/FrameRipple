@@ -56,6 +56,8 @@ struct PerformanceCounters {
         add("disk.latency.read",LR"(\PhysicalDisk(_Total)\Avg. Disk sec/Read)","ms",1000);
         add("disk.latency.write",LR"(\PhysicalDisk(_Total)\Avg. Disk sec/Write)","ms",1000);
         add("disk.queue",LR"(\PhysicalDisk(_Total)\Current Disk Queue Length)","count");
+        add("pages.in",LR"(\Memory\Pages Input/sec)","pages/s");
+        add("pages.out",LR"(\Memory\Pages Output/sec)","pages/s");
         add("cpu.frequency",LR"(\Processor Information(_Total)\Processor Frequency)","MHz");
         // 逐组生成“组号,逻辑处理器号”，避免混入各组 _Total 实例。
         unsigned index=0;

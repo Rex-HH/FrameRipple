@@ -7,7 +7,7 @@ struct WindowOptions {
     unsigned pid=0;
     int target=144;
     bool hardware=false, preferences=false;
-    std::wstring path;
+    std::wstring path,reportDir;
 };
 int window(const WindowOptions& options);
 }

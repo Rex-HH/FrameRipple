@@ -15,13 +15,15 @@ struct Capture {
     bool manual=false;
 };
 double nowMs();
+class Recorder;
 class Source {
+    Recorder* recorder;
     std::atomic<std::shared_ptr<const Capture>> latest;
     std::atomic<bool> enabled{true};
     std::jthread worker;
     void run(std::stop_token stop,unsigned pid,int target);
 public:
-    Source(unsigned pid,int target);
+    Source(unsigned pid,int target,Recorder* archive=nullptr);
     auto snapshot()const{return latest.load();}
     void toggle(){enabled.store(!enabled.load());}
     bool active()const{return enabled.load();}
