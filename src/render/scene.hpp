@@ -1,6 +1,7 @@
 #pragma once
 #include "canvas.hpp"
 #include "providers/sensors.hpp"
+#include "frames/history.hpp"
 #include <deque>
 
 namespace ripple {
@@ -13,6 +14,8 @@ public:
     explicit Scene(int index);
     void update(Snapshot next);
     void replay(int tick);
-    void draw(Canvas& canvas,bool light,bool live,bool pulse) const;
+    void draw(Canvas& canvas,bool light,bool live,bool pulse,const std::wstring& hint={}) const;
+    void drawGame(Canvas& c,bool light,const Capture& data,bool display,int target,
+                  const Record* past,double offset)const;
 };
 }

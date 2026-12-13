@@ -88,6 +88,9 @@ int wmain(int argc,wchar_t** argv) {
                 std::wstring k=argv[i];
                 if(k==L"--gdi" && !o.pulse) o.gdi=true;
                 else if(k==L"--light") o.light=true;
+                else if(k==L"--hardware" && o.live) o.hardware=true;
+                else if(k==L"--pid" && o.live && i+1<argc) o.pid=parse(argv[++i],1,INT_MAX);
+                else if(k==L"--target" && o.live && i+1<argc) o.target=parse(argv[++i],1,1000);
                 else if(k==L"--seconds" && i+1<argc) o.seconds=parse(argv[++i],1,3600);
                 else if(k==L"--screen" && i+1<argc) o.screen=parse(argv[++i],0,63);
                 else if(k==L"--gpu" && i+1<argc && o.live) o.gpu=parse(argv[++i],0,63);
@@ -97,8 +100,8 @@ int wmain(int argc,wchar_t** argv) {
             if(o.live && !o.hz) throw std::invalid_argument("实时刷新率须大于零");
             return window(o);
         }
-        std::cout<<"FrameRipple | 微澜 M0\nprobe [2..3600] | analyze <v1.csv>\n"
-                   "live [--gpu N] | bench | pulse\n"
+        std::cout<<"FrameRipple | 微澜 游戏预览\nprobe [2..3600] | analyze <v1.csv>\n"
+                   "live [--gpu N] [--hardware] [--pid N] [--target FPS] | bench | pulse\n"
                    "选项 --screen N --seconds N --light --gdi --hz 0..10\n";
         return cmd==L"help"?0:1;
     } catch(const std::exception& e) {std::cerr<<"错误 "<<e.what()<<"\n";return 1;}
